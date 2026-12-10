@@ -2,12 +2,14 @@ import argparse
 import hmac
 import json
 import os
+import re
 import socket
 import sqlite3
 import time
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from replay.deterministic_proxy import Recorder
 from backend import storage
 from backend.systemone import decision_advice, UpstreamUnavailable
 from backend.config import LIMIT, PORT
@@ -101,7 +103,32 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(body, dict):
                 raise ValueError()
             if self.path == "/v1/decision-advice" and self.server.systemone_url:
-                return self.send_json(200, decision_advice(self.server.systemone_url, body))
+                return self.send_json(
+                    200, decision_advice(self.server.systemone_url, body)
+                )
+            fork = re.fullmatch(r"/api/v1/traces/([0-9a-f]{32})/fork-replay", self.path)
+            if fork:
+                self.operator()
+                capability = self.headers.get("X-TraceForge-Capability", "")
+
+                def readonly_call(name, args):
+                    return self.server.proxy.call(
+                        capability, name, args, readonly_required=True
+                    )
+
+                try:
+                    steps = self.server.recorder.fork(
+                        fork[1],
+                        body["start_step"],
+                        body.get("changes", {}),
+                        readonly_call,
+                        body.get("strategy", "full"),
+                    )
+                except LookupError as exc:
+                    if isinstance(exc, KeyError):
+                        raise
+                    return self.send_json(404, {"error": "unknown recording"})
+                return self.send_json(200, {"steps": steps})
             if self.path == "/v1/traces":
                 storage.ingest(
                     self.server.db_path,
@@ -140,6 +167,13 @@ class Handler(BaseHTTPRequestHandler):
                         )
                     finally:
                         trace_header.reset(previous)
+                    if header and self.server.capture:
+                        self.server.recorder.record(
+                            storage.context(header)[0],
+                            "tool",
+                            {"name": p["name"], "arguments": p.get("arguments", {})},
+                            result,
+                        )
                     rpc = {
                         "result": {
                             "content": [{"type": "text", "text": json.dumps(result)}],
@@ -186,6 +220,7 @@ def server(path, port, approved=(), *, capture=False, operator_key=None):
     httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     httpd.systemone_url = os.getenv("TRACEFORGE_SYSTEMONE_URL", "")
     httpd.db_path = path
+    httpd.recorder = Recorder(path)
     httpd.capture = capture
     httpd.operator_key = operator_key or os.getenv("TRACEFORGE_OPERATOR_TOKEN")
     httpd.proxy = Proxy(path, systemone_url=httpd.systemone_url)

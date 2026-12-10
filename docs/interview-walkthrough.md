@@ -11,3 +11,15 @@
 **如何定位证据？** tests/test_transport.py 的 test_operator_issue_and_live_upstream 展示两个本地 HTTP 服务如何验证上游定义和转发次数。verify.py 的 main 从真实请求的观察值生成四项审计记录，并绑定运行时源码提交。EdgePulse 的业务回归仍待独立联调。
 
 [Phase 1 验收](acceptance-phase1.md) · [Phase 2 验收](acceptance-phase2.md) · [原始工件](../artifacts/security_audit.json)
+
+## 从慢工具发现到崩溃恢复
+
+**System One 能批准工具调用吗？** backend/systemone.py 的 decision_advice 在本地提取“含覆盖指令、含动作措辞、证据完整、动作只读”四个布尔特征，fetch_answers 仅向配置的回环服务发送这些特征及固定问题。原始摘录留在网关。gateway/mcp_proxy.py 的 Proxy.call 在只读结果和污点处置之后才附上建议；服务异常时返回原有只读结果，独立建议端点返回 503。审批仍由网关的污点和 HITL 规则决定。
+
+**工具发现为什么放到事务外？** describe 可能经 HTTP 向上游查询定义。Proxy.call 先检验任务范围和参数，取得描述摘要，再以 BEGIN IMMEDIATE 检查当前钉扎、注册绑定、有效期、撤销状态及调用预算。tests/test_phase3.py 的 test_slow_discovery_allows_other_writer 在发现操作仍挂起时，验证另一笔数据库写入已成功。
+
+**恢复和回放分别读取什么？** replay/event_store.py 的 EventStore.resume_workflow 按提交顺序重建步骤结果；verify_restart.py 的 measure 由父进程计数，因此被杀进程的内存丢失不会抹去调用证据。replay/deterministic_proxy.py 的 Recorder.fork 在 trace 范围内匹配 kind 与规范化输入摘要，重复输入优先选原步骤的结果。漂移只读调用必须再次经过权限检查。
+
+**压缩和缓存在哪里省开销？** replay/compressors.py 的 compress 合并连续相同的轮询观察并保留时间范围。gateway/finops_router.py 的 Router.route 默认绕过缓存；显式静态问答才调用 lookup，以字符三元组的 TF-IDF 余弦比较历史输入。估算节省量来自先前适配器的用量，未知时为零。强模型的输出也须通过 Router.invoke 的 JSON 结构校验。
+
+[Phase 3 实测、使用示例与边界](acceptance-phase3.md)

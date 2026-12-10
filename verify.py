@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from tests.test_gateway import GatewayTests
+from tests.test_phase3 import Phase3
 
 ROOT = Path(__file__).resolve().parent
 
@@ -43,6 +44,8 @@ def main():
         "gateway",
         "sdk",
         "tests",
+        "replay",
+        "verify_restart.py",
         "verify.py",
         "collector.py",
     ):
@@ -56,14 +59,28 @@ def main():
         tests_run=result.testsRun,
         security_checks=GatewayTests.evidence,
     )
-    target = ROOT / "artifacts" / "security_audit.json"
-    target.parent.mkdir(exist_ok=True)
-    with tempfile.NamedTemporaryFile(
-        mode="w", encoding="utf-8", dir=target.parent, delete=False
-    ) as f:
-        json.dump(report, f, indent=2, ensure_ascii=False)
-        f.write("\n")
-    os.replace(f.name, target)
+    process = subprocess.run(
+        [sys.executable, "-B", str(ROOT / "verify_restart.py")],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    if process.returncode:
+        raise RuntimeError(process.stderr)
+    restart = json.loads(process.stdout)
+    if set(Phase3.evidence) != {"compression", "finops", "replay"}:
+        raise RuntimeError("Incomplete Phase 3 evidence")
+    phase3 = {k: v for k, v in report.items() if k != "security_checks"}
+    phase3.update(Phase3.evidence, restart=restart)
+    for name, data in [("security_audit", report), ("phase3_replay_finops", phase3)]:
+        target = ROOT / "artifacts" / (name + ".json")
+        target.parent.mkdir(exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=target.parent, delete=False
+        ) as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+        os.replace(f.name, target)
     print(
         "Verified",
         result.testsRun,

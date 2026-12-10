@@ -130,7 +130,7 @@ class Proxy:
                 raise Denied("UNKNOWN_APPROVAL")
             event(db, pending[0], "APPROVAL_GRANTED", request_id, {})
 
-    def call(self, token, name, args, idempotency_key=None):
+    def call(self, token, name, args, idempotency_key=None, *, readonly_required=False):
         if not isinstance(args, dict):
             raise Denied("INVALID_ARGUMENTS")
         args = json.loads(canonical(args))
@@ -138,28 +138,38 @@ class Proxy:
         task, jti = claims["task_id"], claims["jti"]
         identity = (task, name, idempotency_key)
         arg_hash = digest(args)
+        adapter = self.adapters.get(name)
+        if adapter is None or name not in claims["allowed_tools"]:
+            raise Denied("TOOL_NOT_ALLOWED")
+        constraints = claims["arg_constraints"]
+        if name in constraints and canonical(args) != canonical(constraints[name]):
+            raise Denied("ARGUMENTS_NOT_ALLOWED")
+        if time.time() >= claims["exp"]:
+            raise Denied("INVALID_CAPABILITY")
+        describe, execute = adapter
+        observed_hash = digest(definition(describe()))
         with write(self.path) as db:
             cap = db.execute(
                 "SELECT * FROM capability_tokens WHERE jti=?", (jti,)
             ).fetchone()
             if not cap or cap["revoked"] or time.time() >= claims["exp"]:
                 raise Denied("INVALID_CAPABILITY")
-            if name not in claims["allowed_tools"] or name not in self.adapters:
-                raise Denied("TOOL_NOT_ALLOWED")
-            constraints = claims["arg_constraints"]
-            if name in constraints and canonical(args) != canonical(constraints[name]):
-                raise Denied("ARGUMENTS_NOT_ALLOWED")
-            describe, execute = self.adapters[name]
             pin = db.execute(
                 "SELECT * FROM mcp_tool_pins WHERE tool_name=?", (name,)
             ).fetchone()
-            if digest(definition(describe())) != pin["schema_sha256"]:
+            if (
+                not pin
+                or self.adapters.get(name) is not adapter
+                or observed_hash != pin["schema_sha256"]
+            ):
                 event(db, task, "TOOL_POISONING_DETECTED", arg_hash, {"tool": name})
                 db.commit()
                 raise Denied("TOOL_POISONING_DETECTED")
             if time.time() >= claims["exp"]:
                 raise Denied("INVALID_CAPABILITY")
             readonly = pin["is_readonly"]
+            if readonly_required and not readonly:
+                raise Denied("READONLY_REQUIRED")
             if not readonly:
                 if not isinstance(idempotency_key, str) or not idempotency_key:
                     raise Denied("IDEMPOTENCY_KEY_REQUIRED")
@@ -225,8 +235,14 @@ class Proxy:
             if self.systemone_url:
                 try:
                     answer["system_one_advice"] = decision_advice(
-                        self.systemone_url, {"excerpt": text[:2000], "read_only": True,
-                                             "evidence_complete": result is not None and len(text) <= 2000})
+                        self.systemone_url,
+                        {
+                            "excerpt": text[:2000],
+                            "read_only": True,
+                            "evidence_complete": result is not None
+                            and len(text) <= 2000,
+                        },
+                    )
                 except UpstreamUnavailable:
                     pass
             return answer

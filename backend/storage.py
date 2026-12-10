@@ -76,12 +76,12 @@ def initialize(path):
         if old:
             db.execute("ALTER TABLE otel_spans RENAME TO old_spans")
             db.execute("ALTER TABLE otel_traces RENAME TO old_traces")
-        for stmt in ddl.split(";"):
-            if stmt.strip():
-                db.execute(stmt)
-        for action in ("UPDATE", "DELETE"):
-            db.execute(f"""CREATE TRIGGER IF NOT EXISTS immutable_{action} BEFORE {action} ON event_log
-                           BEGIN SELECT RAISE(ABORT, 'append-only event log'); END""")
+        statement = ""
+        for line in ddl.splitlines(keepends=True):
+            statement += line
+            if sqlite3.complete_statement(statement):
+                db.execute(statement)
+                statement = ""
         for col, typ in {
             "name": "TEXT",
             "operation_name": "TEXT",

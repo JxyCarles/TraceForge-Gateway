@@ -8,7 +8,11 @@ CREATE TABLE IF NOT EXISTS otel_traces (
     output_tokens INTEGER NOT NULL DEFAULT 0,
     cache_saved_tokens INTEGER NOT NULL DEFAULT 0,
     is_preset INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    name TEXT, operation_name TEXT, provider_name TEXT, request_model TEXT,
+    response_model TEXT, tool_name TEXT, cache_hit INTEGER, route_tier TEXT,
+    tainted INTEGER, duration_ms REAL, started_at TEXT, attributes_json TEXT,
+    payload_preview TEXT, payload_json TEXT
 );
 
 -- 2. OTel GenAI Span 表
@@ -128,3 +132,9 @@ CREATE TABLE IF NOT EXISTS eval_case_results (
     UNIQUE(run_id, case_id)
 );
 
+
+CREATE TRIGGER IF NOT EXISTS immutable_UPDATE BEFORE UPDATE ON event_log
+BEGIN SELECT RAISE(ABORT, 'append-only event log'); END;
+
+CREATE TRIGGER IF NOT EXISTS immutable_DELETE BEFORE DELETE ON event_log
+BEGIN SELECT RAISE(ABORT, 'append-only event log'); END;
