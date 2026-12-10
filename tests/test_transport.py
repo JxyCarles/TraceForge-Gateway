@@ -21,6 +21,8 @@ class TransportTests(unittest.TestCase):
 
     def test_operator_issue_and_live_upstream(self):
         calls = []
+        parents = []
+        header = "00-" + "a" * 32 + "-" + "b" * 16 + "-01"
         spec = {
             "name": "notes",
             "description": "Fixture note",
@@ -35,6 +37,7 @@ class TransportTests(unittest.TestCase):
                 req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 method = req["method"]
                 calls.append(method)
+                parents.append(self.headers.get("traceparent"))
                 result = (
                     {"tools": [spec]}
                     if method == "tools/list"
@@ -65,6 +68,7 @@ class TransportTests(unittest.TestCase):
                     json.dumps(body),
                     {
                         "Authorization": "Bearer " + key,
+                        "traceparent": header,
                         "Content-Type": "application/json",
                     },
                 )
@@ -94,3 +98,4 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(
             calls, ["tools/list", "tools/list", "tools/call", "tools/list"]
         )
+        self.assertEqual(parents, [None, header, header, header])

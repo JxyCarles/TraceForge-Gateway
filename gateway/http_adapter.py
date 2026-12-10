@@ -2,9 +2,13 @@
 
 import json
 import secrets
+from contextvars import ContextVar
 from urllib.request import ProxyHandler, Request, build_opener
 
 from sdk.otel_exporter import NoRedirect
+
+
+trace_header = ContextVar("trace_header", default="")
 
 
 class HttpTool:
@@ -26,6 +30,8 @@ class HttpTool:
                 "Accept": "application/json, text/event-stream",
             },
         )
+        if trace_header.get():
+            request.add_header("traceparent", trace_header.get())
         with self.opener.open(request, timeout=1.5) as response:
             data = response.read(262145)
         if len(data) > 262144:

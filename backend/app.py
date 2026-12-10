@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from backend import storage
 from backend.config import LIMIT, PORT
 from gateway.mcp_proxy import Denied, Proxy
-from gateway.http_adapter import HttpTool
+from gateway.http_adapter import HttpTool, trace_header
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -125,12 +125,18 @@ class Handler(BaseHTTPRequestHandler):
                     auth = self.headers.get("Authorization", "")
                     if not auth.startswith("Bearer "):
                         raise Denied("INVALID_CAPABILITY")
-                    result = self.server.proxy.call(
-                        auth[7:],
-                        p["name"],
-                        p.get("arguments", {}),
-                        self.headers.get("Idempotency-Key"),
-                    )
+                    header = self.headers.get("traceparent", "")
+                    storage.context(header)
+                    previous = trace_header.set(header)
+                    try:
+                        result = self.server.proxy.call(
+                            auth[7:],
+                            p["name"],
+                            p.get("arguments", {}),
+                            self.headers.get("Idempotency-Key"),
+                        )
+                    finally:
+                        trace_header.reset(previous)
                     rpc = {
                         "result": {
                             "content": [{"type": "text", "text": json.dumps(result)}],
