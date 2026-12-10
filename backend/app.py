@@ -1,0 +1,206 @@
+import argparse
+import hmac
+import json
+import os
+import socket
+import sqlite3
+import time
+from contextlib import closing
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from backend import storage
+from backend.config import LIMIT, PORT
+from gateway.mcp_proxy import Denied, Proxy
+from gateway.http_adapter import HttpTool
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def send_json(self, status, value):
+        body = json.dumps(value, ensure_ascii=False).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def operator(self):
+        key = self.server.operator_key
+        supplied = self.headers.get("Authorization", "")
+        if not key or not hmac.compare_digest(
+            supplied.encode(), ("Bearer " + key).encode()
+        ):
+            raise Denied("OPERATOR_REQUIRED")
+
+    def do_GET(self):
+        try:
+            if self.path == "/api/v1/approvals":
+                self.operator()
+                with closing(storage.connect(self.server.db_path)) as db:
+                    records = db.execute("""SELECT workflow_id,input_hash AS request_id,payload_json,created_at
+                        FROM event_log e WHERE event_type='HITL_APPROVAL_REQUIRED' AND NOT EXISTS
+                        (SELECT 1 FROM event_log a WHERE a.input_hash=e.input_hash AND a.event_type='APPROVAL_GRANTED')
+                        ORDER BY id DESC LIMIT 100""")
+                    return self.send_json(200, [dict(r) for r in records])
+            path = "/api/v1/traces"
+            if self.path == path:
+                return self.send_json(200, storage.query(self.server.db_path))
+            if self.path.startswith(path + "/"):
+                result = storage.query(self.server.db_path, self.path[len(path) + 1 :])
+                if result:
+                    return self.send_json(200, result)
+            self.send_json(404, {})
+        except Denied as exc:
+            self.send_json(403, {"error": exc.code})
+        except ValueError:
+            self.send_json(400, {})
+        except sqlite3.Error:
+            self.send_json(503, {})
+
+    def oversized(self, length):
+        self.send_json(413, {"error": "request too large"})
+        self.wfile.flush()
+        try:
+            self.connection.shutdown(socket.SHUT_WR)
+            deadline = time.monotonic() + 0.25
+            remaining = min(length, LIMIT * 2)
+            while remaining and (timeout := deadline - time.monotonic()) > 0:
+                self.connection.settimeout(timeout)
+                chunk = self.rfile.read1(min(remaining, 16384))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+        except OSError:
+            pass
+
+    def do_POST(self):
+        try:
+            if (
+                self.headers.get_content_type() != "application/json"
+                or self.headers.get("Content-Encoding", "identity") != "identity"
+            ):
+                return self.send_json(415, {})
+            if (
+                self.headers.get("Transfer-Encoding")
+                or len(self.headers.get_all("Content-Length", [])) != 1
+            ):
+                return self.send_json(400, {})
+            length = int(self.headers["Content-Length"])
+            if length < 0:
+                raise ValueError()
+            if length > LIMIT:
+                return self.oversized(length)
+            self.connection.settimeout(3)
+            raw = self.rfile.read(length)
+            if len(raw) != length:
+                raise ValueError()
+            body = json.loads(raw)
+            if not isinstance(body, dict):
+                raise ValueError()
+            if self.path == "/v1/traces":
+                storage.ingest(
+                    self.server.db_path,
+                    body,
+                    self.headers.get("traceparent", ""),
+                    self.server.capture,
+                )
+                return self.send_json(200, {})
+            if self.path == "/api/v1/capabilities":
+                self.operator()
+                token = self.server.proxy.issue(**body)
+                return self.send_json(200, {"token": token})
+            if self.path == "/api/v1/approvals":
+                self.operator()
+                self.server.proxy.approve(body["request_id"])
+                return self.send_json(200, {"approved": True})
+            if (
+                self.path == "/mcp"
+                and body.get("jsonrpc") == "2.0"
+                and body.get("method") == "tools/call"
+            ):
+                p = body["params"]
+                try:
+                    auth = self.headers.get("Authorization", "")
+                    if not auth.startswith("Bearer "):
+                        raise Denied("INVALID_CAPABILITY")
+                    result = self.server.proxy.call(
+                        auth[7:],
+                        p["name"],
+                        p.get("arguments", {}),
+                        self.headers.get("Idempotency-Key"),
+                    )
+                    rpc = {
+                        "result": {
+                            "content": [{"type": "text", "text": json.dumps(result)}],
+                            "structuredContent": result,
+                        }
+                    }
+                except Denied as exc:
+                    rpc = {
+                        "error": {
+                            "code": -32001,
+                            "message": exc.code,
+                            "data": {"request_id": exc.request_id},
+                        }
+                    }
+                return self.send_json(
+                    200, {"jsonrpc": "2.0", "id": body.get("id"), **rpc}
+                )
+            self.send_json(404, {})
+        except Denied as exc:
+            self.send_json(403, {"error": exc.code})
+        except (
+            ValueError,
+            KeyError,
+            TypeError,
+            AttributeError,
+            RecursionError,
+            OverflowError,
+        ):
+            self.send_json(400, {"error": "invalid request"})
+        except TimeoutError:
+            self.send_json(408, {})
+        except storage.Conflict:
+            self.send_json(409, {})
+        except sqlite3.Error:
+            self.send_json(503, {})
+        except Exception:
+            self.send_json(502, {"error": "adapter failure"})
+
+
+def server(path, port, approved=(), *, capture=False, operator_key=None):
+    storage.initialize(path)
+    httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    httpd.db_path = path
+    httpd.capture = capture
+    httpd.operator_key = operator_key or os.getenv("TRACEFORGE_OPERATOR_TOKEN")
+    httpd.proxy = Proxy(path)
+    return httpd
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--port", type=int, default=PORT)
+    parser.add_argument("--db", default="traceforge.sqlite3")
+    parser.add_argument("--label", action="append", help=argparse.SUPPRESS)
+    parser.add_argument("--capture-payload", action="store_true")
+    parser.add_argument(
+        "--tools-config",
+        help="Trusted JSON list of {url,name,readonly} upstream bindings",
+    )
+    args = parser.parse_args()
+    with server(args.db, args.port, capture=args.capture_payload) as httpd:
+        if args.tools_config:
+            with open(args.tools_config, encoding="utf-8") as file:
+                for binding in json.load(file):
+                    adapter = HttpTool(binding["url"], binding["name"])
+                    httpd.proxy.register(
+                        adapter.describe, adapter.execute, readonly=binding["readonly"]
+                    )
+        httpd.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
