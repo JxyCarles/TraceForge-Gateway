@@ -1,0 +1,119 @@
+{
+  "timestamp_utc": "2026-12-10T10:54:35.751837+00:00",
+  "git_commit": "4b8b11c00488a046c818a3952524718834d46e0e",
+  "python": "3.13.9 | packaged by Anaconda, Inc. | (main, Oct 21 2025, 19:09:58) [MSC v.1929 64 bit (AMD64)]",
+  "host": "Windows-11-10.0.26200-SP0",
+  "host_cpu_model": "AMD64 Family 26 Model 68 Stepping 0, AuthenticAMD",
+  "tests_run": 31,
+  "compression": {
+    "encoding": "ByT5 UTF-8 byte tokens, content only",
+    "corpus_sha256": "8f1224b18e5cba034ce6d582aff841bf12d8af0cea3d24df489e3f675d7cff34",
+    "tokens": {
+      "full": 2577,
+      "sliding_window": 574,
+      "rule_summary": 786
+    },
+    "saving_fraction": 0.6949941792782305,
+    "run_lengths": [
+      6,
+      4,
+      5
+    ]
+  },
+  "finops": {
+    "static_hit": true,
+    "dynamic_hits": [
+      false,
+      false
+    ],
+    "saved_tokens_unit": 12,
+    "adapter_calls": [
+      "small",
+      "small",
+      "small",
+      "small",
+      "strong",
+      "small",
+      "strong",
+      "strong"
+    ],
+    "escalation": {
+      "invalid": [
+        "small",
+        "strong"
+      ],
+      "low": [
+        "small",
+        "strong"
+      ],
+      "high_risk": [
+        "strong"
+      ]
+    }
+  },
+  "replay": {
+    "equal": 3,
+    "recorded": 3,
+    "fidelity": 1.0,
+    "branches": [
+      "exact_hit",
+      "drift_readonly",
+      "drift_blocked"
+    ],
+    "executions": {
+      "read": 4,
+      "write": 0
+    }
+  },
+  "restart": {
+    "kill_method": "Popen.kill",
+    "killed_exit_code": 1,
+    "kill_after_step": 3,
+    "calls": [
+      {
+        "phase": "initial",
+        "pid": 20280,
+        "tool": "read_samples"
+      },
+      {
+        "phase": "initial",
+        "pid": 20280,
+        "tool": "peak"
+      },
+      {
+        "phase": "initial",
+        "pid": 20280,
+        "tool": "read_limits"
+      },
+      {
+        "phase": "resumed",
+        "pid": 42576,
+        "tool": "over_limit"
+      },
+      {
+        "phase": "resumed",
+        "pid": 42576,
+        "tool": "diagnosis"
+      }
+    ],
+    "initial_calls": [
+      1,
+      1,
+      1,
+      0,
+      0
+    ],
+    "resumed_calls": [
+      0,
+      0,
+      0,
+      1,
+      1
+    ],
+    "final": {
+      "alert": true,
+      "limit": 28,
+      "peak": 31
+    }
+  }
+}
