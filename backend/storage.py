@@ -82,6 +82,8 @@ def initialize(path):
             if sqlite3.complete_statement(statement):
                 db.execute(statement)
                 statement = ""
+        if "evidence_json" not in {r["name"] for r in db.execute("PRAGMA table_info(eval_case_results)")}:
+            db.execute("""ALTER TABLE eval_case_results ADD COLUMN evidence_json TEXT NOT NULL DEFAULT '{}'""")
         for col, typ in {
             "name": "TEXT",
             "operation_name": "TEXT",
@@ -350,7 +352,7 @@ def query(path, trace=None):
             return [
                 dict(r)
                 for r in db.execute(
-                    "SELECT trace_id,app_name,started_at,status,duration_ms,input_tokens,output_tokens FROM otel_traces ORDER BY started_at DESC LIMIT 100"
+                    "SELECT trace_id,app_name,started_at,status,tainted,duration_ms,input_tokens,output_tokens FROM otel_traces ORDER BY started_at DESC LIMIT 100"
                 )
             ]
         row = db.execute(

@@ -1,0 +1,16 @@
+services:
+  gateway:
+    build: .
+    ports:
+      - "127.0.0.1:${TRACEFORGE_ECS_PORT:-8766}:8868"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 384m
+    cpus: 2
+    volumes:
+      - gateway-data:/data
+volumes:
+  gateway-data:

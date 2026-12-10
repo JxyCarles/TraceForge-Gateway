@@ -128,6 +128,7 @@ CREATE TABLE IF NOT EXISTS eval_case_results (
     tokens INTEGER NOT NULL DEFAULT 0,
     latency_ms INTEGER NOT NULL DEFAULT 0,
     failure_reason TEXT DEFAULT '',
+    evidence_json TEXT NOT NULL DEFAULT '{}',
     trace_id TEXT DEFAULT '',
     UNIQUE(run_id, case_id)
 );

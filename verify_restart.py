@@ -21,7 +21,8 @@ TOOLS = ("read_samples", "peak", "read_limits", "over_limit", "diagnosis")
 
 def worker(folder, url, run):
     store = EventStore(folder / "events.db")
-    states = store.resume_workflow("diagnosis")
+    config = json.loads((folder / "config.json").read_text())
+    states = store.resume_workflow("diagnosis") if config["protected"] else {}
     for step, name in enumerate(TOOLS, 1):
         if step in states:
             continue
@@ -30,18 +31,24 @@ def worker(folder, url, run):
             Request(url, data=json.dumps(request).encode()), timeout=5
         ) as reply:
             result = json.load(reply)
-        store.complete("diagnosis", step, digest([name, states]), result)
+        if config["protected"]:
+            store.complete("diagnosis", step, digest([name, states]), result)
+        elif step == 5:
+            (folder / "final.json").write_text(json.dumps(result))
         states[step] = result
-        if step == 3 and run == "initial":
+        if step == config["cut"] and run == "initial":
             (folder / "committed").touch()
             threading.Event().wait()
 
 
-def measure():
+def measure(*, protected=True, cut=3, peak=31, limit=28):
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
-        (folder / "samples.json").write_text("[18,24,31,22]")
-        (folder / "limit.json").write_text("28")
+        (folder / "config.json").write_text(
+            json.dumps({"protected": protected, "cut": cut})
+        )
+        (folder / "samples.json").write_text(json.dumps([18, 24, peak, 22]))
+        (folder / "limit.json").write_text(str(limit))
         initialize(folder / "events.db")
         calls = []
 
@@ -96,7 +103,9 @@ def measure():
                         before = EventStore(folder / "events.db").resume_workflow(
                             "diagnosis"
                         )
-                        if sorted(before) != [1, 2, 3]:
+                        if sorted(before) != (
+                            list(range(1, cut + 1)) if protected else []
+                        ):
                             raise AssertionError(before)
                     finally:
                         child.kill()
@@ -113,24 +122,25 @@ def measure():
                 for tool in TOOLS
             ]
 
+        final = end[5] if protected else json.loads((folder / "final.json").read_text())
         assert (
             exitcode != 0
-            and counts("initial") == [1, 1, 1, 0, 0]
-            and counts("resumed") == [0, 0, 0, 1, 1]
+            and counts("initial") == [int(i < cut) for i in range(5)]
+            and counts("resumed") == [int(i >= cut or not protected) for i in range(5)]
         )
-        assert sorted(end) == [1, 2, 3, 4, 5] and end[5] == {
-            "peak": 31,
-            "limit": 28,
-            "alert": True,
+        assert final == {
+            "peak": peak,
+            "limit": limit,
+            "alert": peak > limit,
         }
         return {
             "kill_method": "Popen.kill",
             "killed_exit_code": exitcode,
-            "kill_after_step": len(before),
+            "kill_after_step": cut,
             "calls": calls,
             "initial_calls": counts("initial"),
             "resumed_calls": counts("resumed"),
-            "final": end[5],
+            "final": final,
         }
 
 

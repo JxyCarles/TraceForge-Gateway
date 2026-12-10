@@ -23,3 +23,15 @@
 **压缩和缓存在哪里省开销？** replay/compressors.py 的 compress 合并连续相同的轮询观察并保留时间范围。gateway/finops_router.py 的 Router.route 默认绕过缓存；显式静态问答才调用 lookup，以字符三元组的 TF-IDF 余弦比较历史输入。估算节省量来自先前适配器的用量，未知时为零。强模型的输出也须通过 Router.invoke 的 JSON 结构校验。
 
 [Phase 3 实测、使用示例与边界](acceptance-phase3.md)
+
+## 从工业故障追到 50 题门禁
+
+**演示入口。** tools/demo_industrial_closed_loop.py 的 run 在隔离网关上登记两个模拟工具。沿一次 trace_id 可以从 0x0402 证据、污点标记、写操作挂起走到人工批准和幂等重试。backend/app.py 的 Handler.do_POST 为带 traceparent 的 MCP 尝试记录子 span；失败也进入时间轴。操作员批准与工具执行是两个独立动作。
+
+**为什么要保留裸基线？** eval/runner.py 的 exercise 在相同输入、故障位置和上游 HTTP 协议下分别运行两种策略。gateway/chaos_injector.py 的 response 只识别隔离上游收到的显式 X-Chaos-Profile。retry_read 对瞬时读取错误只允许一次重试。写操作继续走能力、审批和幂等账本。verify_restart.py 的 measure 由父进程记录工具调用，因此既能看到重启流程完成，也能发现已做步骤被重复执行。
+
+**怎样判断图表有证据？** eval/scorer.py 的 summarize 逐类使用实际完成题目作为分母。backend/dashboard.py 的 read 从 SQLite 查询事件、配对批次及成本统计。frontend/console.js 的 timeline、matrix、approvals 分别渲染时间轴、逐题对照和审批。tools/browser_smoke.py 的 smoke 用真实浏览器操作页面并检查数据库；受控的浏览器审批测试使用数据库快照。
+
+**如何描述这次工业验证？** 故障码、采样序列与日志是固定模拟输入，网关、数据库、进程、浏览器和 Linux 容器实际运行。缓存节省单位取自已记账的适配器用量；本次 50 题本地模拟没有云模型账单。Docker 的短时健康空闲采样不能代表生产负载峰值。
+
+[Phase 4 数字、口径、启动与复现](acceptance-phase4.md)
