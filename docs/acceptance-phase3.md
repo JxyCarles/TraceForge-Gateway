@@ -3,7 +3,7 @@
 本轮以本机 HTTP 工具、固定诊断样例和可计数的模型适配器验证网关。运行不需要云模型或设备。复现时在 TraceForge-Gateway 仓库根目录使用以下命令。
 
 ```powershell
-$py = 'C:/Users/IUU/anaconda3/envs/daily/python.exe'
+$py = 'python'
 & $py -B -m unittest discover -v
 & $py -B verify_restart.py
 & $py -B verify.py

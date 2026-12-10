@@ -20,12 +20,12 @@
 在仓库根目录打开两个 PowerShell，分别运行以下命令。runtime/phase4.sqlite3 是本轮本地演示库，可重复执行评测增加新批次。应用每次打开、点击刷新及可见页面的周期刷新均读取实际 API。
 
 ```powershell
-$py='C:/Users/IUU/anaconda3/envs/daily/python.exe'
+$py='python'
 & $py -B -m backend.app --db runtime/phase4.sqlite3 --port 8868 --capture-payload
 ```
 
 ```powershell
-& 'C:/Users/IUU/anaconda3/envs/daily/python.exe' -m http.server 3868 --bind 127.0.0.1 --directory frontend
+& python -m http.server 3868 --bind 127.0.0.1 --directory frontend
 ```
 
 在浏览器访问 http://127.0.0.1:3868 。若要开放管理操作，启动 API 前设置 TRACEFORGE_OPERATOR_TOKEN。控制台只在页面内存使用输入的令牌。执行只读漂移还需要独立能力令牌及已绑定工具。TRACEFORGE_CORS_ORIGINS 可以追加明确允许的源。评测矩阵按相同 batch_id 匹配两组；缓存与路由统计随本地库实际内容展示，未运行 FinOps 请求时可为零。
@@ -41,7 +41,7 @@ Chrome 158 真机无头巡检以完整数据库快照运行。脚本对比 DOM �
 基于 python:3.13-slim，UID/GID 10001，只读根文件系统、/tmp tmpfs、删除所有 capabilities、禁止提权、384 MiB 限额、2 CPU。SQLite 写在 /data 专用卷。Compose 默认通过 127.0.0.1:8766 提供服务，验收使用 18766。健康检查与容器内全套回归通过。首次 docker stats --no-stream 的三次健康空闲采样分别为 22.08、21.98、21.16 MiB；该口径是短时空闲内存，未测长时压力峰值。本地 Docker 实测与 ECS 真机部署是两个验收范围。
 
 ```powershell
-$py='C:/Users/IUU/anaconda3/envs/daily/python.exe'
+$py='python'
 New-Item -ItemType Directory -Force runtime | Out-Null
 & $py -B -m unittest discover -v
 & $py -B verify_restart.py

@@ -15,7 +15,7 @@
 在仓库根目录运行。默认端口为本机 8868。
 
 ```powershell
-$py = 'C:/Users/IUU/anaconda3/envs/daily/python.exe'
+$py = 'python'
 & $py -B -m unittest discover -v
 & $py -B verify.py
 & $py -B collector.py --db traceforge.sqlite3 --port 8868
