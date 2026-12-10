@@ -1,4 +1,4 @@
-import os
+from os import getenv
 import tempfile
 from contextlib import closing
 from http.client import HTTPConnection
@@ -49,7 +49,7 @@ class ServiceTests(unittest.TestCase):
     def gateway(self, endpoint):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        with patch.dict(os.environ, {"TRACEFORGE_SYSTEMONE_URL": endpoint}):
+        with patch("backend.app.os.getenv", side_effect=lambda key, *args: endpoint if key == "TRACEFORGE_SYSTEMONE_URL" else getenv(key, *args)):
             self.gateway_server = server(Path(tmp.name) / "traces.sqlite3", 0)
         self.addCleanup(self.gateway_server.server_close)
         thread = threading.Thread(target=self.gateway_server.serve_forever, kwargs={"poll_interval": 0.01})
