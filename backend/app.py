@@ -9,6 +9,7 @@ from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from backend import storage
+from backend.systemone import decision_advice, UpstreamUnavailable
 from backend.config import LIMIT, PORT
 from gateway.mcp_proxy import Denied, Proxy
 from gateway.http_adapter import HttpTool, trace_header
@@ -99,6 +100,8 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(raw)
             if not isinstance(body, dict):
                 raise ValueError()
+            if self.path == "/v1/decision-advice" and self.server.systemone_url:
+                return self.send_json(200, decision_advice(self.server.systemone_url, body))
             if self.path == "/v1/traces":
                 storage.ingest(
                     self.server.db_path,
@@ -168,6 +171,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(400, {"error": "invalid request"})
         except TimeoutError:
             self.send_json(408, {})
+        except UpstreamUnavailable:
+            self.send_json(503, {"error": "decision service unavailable"})
         except storage.Conflict:
             self.send_json(409, {})
         except sqlite3.Error:
@@ -179,10 +184,11 @@ class Handler(BaseHTTPRequestHandler):
 def server(path, port, approved=(), *, capture=False, operator_key=None):
     storage.initialize(path)
     httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    httpd.systemone_url = os.getenv("TRACEFORGE_SYSTEMONE_URL", "")
     httpd.db_path = path
     httpd.capture = capture
     httpd.operator_key = operator_key or os.getenv("TRACEFORGE_OPERATOR_TOKEN")
-    httpd.proxy = Proxy(path)
+    httpd.proxy = Proxy(path, systemone_url=httpd.systemone_url)
     return httpd
 
 

@@ -8,6 +8,7 @@ import secrets
 import time
 
 from backend.storage import now, write
+from backend.systemone import decision_advice, UpstreamUnavailable
 from gateway.taint_guard import flagged
 from sdk.pii_redactor import canonical, clean
 
@@ -36,7 +37,8 @@ def event(db, task, kind, ref, data, tainted=False):
 
 
 class Proxy:
-    def __init__(self, path, signing_key=None):
+    def __init__(self, path, signing_key=None, *, systemone_url=None):
+        self.systemone_url = systemone_url
         self.path = path
         self.secret = signing_key or secrets.token_bytes(32)
         self.adapters = {}
@@ -207,9 +209,10 @@ class Proxy:
                     (*identity, arg_hash, now()),
                 )
         result = clean(execute(args))
-        with write(self.path) as db:
-            if readonly:
-                if flagged(canonical(result)):
+        if readonly:
+            text = canonical(result)
+            if flagged(text):
+                with write(self.path) as db:
                     event(
                         db,
                         task,
@@ -218,7 +221,16 @@ class Proxy:
                         {"tool": name},
                         True,
                     )
-                return {"result": result, "tainted": True}
+            answer = {"result": result, "tainted": True}
+            if self.systemone_url:
+                try:
+                    answer["system_one_advice"] = decision_advice(
+                        self.systemone_url, {"excerpt": text[:2000], "read_only": True,
+                                             "evidence_complete": result is not None and len(text) <= 2000})
+                except UpstreamUnavailable:
+                    pass
+            return answer
+        with write(self.path) as db:
             answer = {"result": result, "tainted": is_tainted}
             db.execute(
                 "UPDATE idempotency_ledger SET state='done',result_json=? WHERE task_id=? AND tool_name=? AND idempotency_key=?",
